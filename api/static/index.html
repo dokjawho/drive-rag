@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drive RAG</title>
+<style>
+:root { color-scheme: light dark; --bg:#f7f7f5; --card:#fff; --ink:#1d2421; --dim:#5f6b66; --line:#dfe3e0; --accent:#1f6f54; --warn:#8a5a00; }
+@media (prefers-color-scheme: dark) { :root { --bg:#141816; --card:#1c211f; --ink:#e7ebe8; --dim:#9aa6a0; --line:#2e3632; --accent:#5fc39d; --warn:#e0b050; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+main { max-width:760px; margin:0 auto; padding:32px 16px 64px; }
+header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; }
+h1 { font-size:1.4rem; margin:0; }
+h2 { font-size:1rem; margin:32px 0 8px; }
+.dim { color:var(--dim); font-size:.9rem; }
+form { display:flex; gap:8px; margin:20px 0 8px; }
+input[type=text] { flex:1; min-width:0; padding:12px; font:inherit; color:inherit; background:var(--card); border:1px solid var(--line); border-radius:8px; }
+button { padding:10px 16px; font:inherit; border:1px solid var(--accent); border-radius:8px; background:var(--accent); color:var(--card); cursor:pointer; }
+button.plain { background:transparent; color:var(--accent); }
+button:disabled { opacity:.55; cursor:default; }
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:16px; margin-top:16px; }
+.answer { white-space:pre-wrap; overflow-wrap:anywhere; }
+.warn { color:var(--warn); font-size:.9rem; margin-top:8px; }
+details { border-top:1px solid var(--line); margin-top:12px; padding-top:10px; font-size:.92rem; }
+details p { white-space:pre-wrap; overflow-wrap:anywhere; margin:8px 0 0; color:var(--dim); }
+a { color:var(--accent); }
+ul { list-style:none; margin:0; padding:0; }
+li { display:flex; justify-content:space-between; gap:16px; padding:8px 0; border-top:1px solid var(--line); font-size:.92rem; }
+li span:first-child { overflow-wrap:anywhere; }
+li span:last-child { color:var(--dim); text-align:right; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div><h1>Drive RAG</h1><div class="dim" id="health">Loading...</div></div>
+    <button class="plain" id="sync">Sync Drive</button>
+  </header>
+  <form id="ask">
+    <input type="text" id="query" maxlength="1000" required aria-label="Question" placeholder="What is our refund policy?">
+    <button id="go">Ask</button>
+  </form>
+  <label class="dim"><input type="checkbox" id="archived"> Include archived and old versions</label>
+  <div id="out" aria-live="polite"></div>
+  <h2>Documents</h2>
+  <ul id="docs"></ul>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
+let apiKey = "";
+async function api(path, options = {}) {
+  const r = await fetch(path, { ...options, headers: { "Content-Type": "application/json", "X-API-Key": apiKey } });
+  const body = await r.json();
+  if (r.status === 401 && !api.asked) {
+    api.asked = true;
+    apiKey = prompt("API key") || "";
+    return api(path, options);
+  }
+  if (!r.ok) throw new Error(typeof body.detail === "string" ? body.detail : body.error || "Request failed (" + r.status + ")");
+  return body;
+}
+async function refresh() {
+  const h = await (await fetch("/health")).json();
+  $("health").textContent = h.last_sync ? "Last sync " + new Date(h.last_sync).toLocaleString() : "Not synced yet";
+  if (!h.llm.ok) $("health").textContent += ". Language model: " + h.llm.note;
+  const docs = await api("/documents");
+  $("docs").replaceChildren(...docs.map(d => {
+    const li = el("li");
+    li.append(el("span", (d.path ? d.path + "/" : "") + d.file_name),
+      el("span", d.status === "indexed" ? (d.state === "current" ? d.chunks + " chunks" : d.state) : d.status + ": " + d.reason));
+    return li;
+  }));
+}
+function show(r) {
+  const card = el("div", "", "card");
+  card.append(el("div", r.answer, "answer"));
+  if (r.warning) card.append(el("div", r.warning, "warn"));
+  for (const c of r.citations) {
+    const d = el("details"), s = el("summary", c.file_name + (c.page ? ", page " + c.page : "") + (c.state !== "current" ? " (" + c.state + ")" : ""));
+    d.append(s, el("p", c.text));
+    if (c.link && c.link.startsWith("https://")) { const a = el("a", "Open in Drive"); a.href = c.link; a.target = "_blank"; a.rel = "noopener"; d.append(a); }
+    card.append(d);
+  }
+  $("out").replaceChildren(card);
+}
+$("ask").onsubmit = async e => {
+  e.preventDefault();
+  $("go").disabled = true;
+  $("out").replaceChildren(el("p", "Searching the documents...", "dim"));
+  try {
+    show(await api("/ask", { method: "POST", body: JSON.stringify({ query: $("query").value, filters: { include_archived: $("archived").checked } }) }));
+  } catch (err) { $("out").replaceChildren(el("p", err.message, "warn")); }
+  $("go").disabled = false;
+};
+$("sync").onclick = async () => {
+  $("sync").disabled = true;
+  try {
+    let job = await api("/sync-drive", { method: "POST" });
+    while (job.status === "running") {
+      $("health").textContent = "Syncing: " + job.step;
+      await new Promise(r => setTimeout(r, 700));
+      job = await api("/sync-drive/" + job.job_id);
+    }
+    if (job.error) throw new Error(job.error);
+    await refresh();
+  } catch (err) { $("health").textContent = "Sync failed: " + err.message; }
+  $("sync").disabled = false;
+};
+refresh().catch(err => { $("health").textContent = err.message; });
+</script>
+</body>
+</html>
