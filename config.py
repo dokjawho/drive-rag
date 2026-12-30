@@ -44,7 +44,7 @@ class Settings(BaseSettings):
 
     # LLM: any OpenAI compatible endpoint. The default is a local Ollama.
     llm_base_url: str = "http://localhost:11434/v1"
-    llm_model: str = "llama3.1:8b"
+    llm_model: str = "qwen2.5-coder:7b"
     llm_api_key: str = "ollama"
     llm_timeout_s: float = 120
 

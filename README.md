@@ -56,7 +56,7 @@ By hand:
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-ollama pull llama3.1:8b
+ollama pull qwen2.5-coder:7b
 python -m connectors.google_auth
 uvicorn api.main:app --port 8000
 ```
@@ -94,7 +94,9 @@ curl -X POST localhost:8000/ask -H "Content-Type: application/json" -d '{
 
 **Chunking.** Chunks follow the document structure, up to 200 tokens, since MiniLM reads at most 256. Small neighbouring sections share a chunk, long ones are split at sentence ends with some overlap and their heading repeated. A table row is never cut, and each cell carries its column name (`Hotel (INR): 6400`), so a row makes sense on its own.
 
-**Retrieval.** Vector search is good with paraphrases but weak on codes and table keys such as `SOP-SEC-014` or `G7, Tier 2`. BM25 is the opposite. The app runs both and merges them with reciprocal rank fusion. If nothing is similar enough and no code or most of the words match, it answers "not found" without calling the LLM.
+**Retrieval.** Vector search is good with paraphrases but weak on codes and table keys such as `SOP-SEC-014` or `G7, Tier 2`. BM25 is the opposite. The app runs both and merges them with reciprocal rank fusion. If nothing is similar enough and no code or most of the words match, it answers "not found" without calling the LLM. Passages far behind the best one are dropped, because filler misleads small models.
+
+**Model choice.** I compared local models on the sample questions. `llama3.2:3b` is fast but mixed facts: it said interns may *carry forward* 6 leaves, when they *get* 6. It also skipped points in broad questions. `qwen2.5-coder:7b` got these right in about 5 seconds each, so it is the default.
 
 **Versions and copies.** Only current documents answer questions. An older version of the same policy code is *superseded*, a version that is not effective yet is *upcoming*, a file with the same text is a *duplicate*, and anything in `Archive` is *archived*. `include_archived` searches all of them except duplicates.
 
