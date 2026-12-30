@@ -7,6 +7,8 @@ POST /ask  {"query": "What is our refund policy?"}
         -> {"answer": "...", "sources": ["Refund_Policy.pdf"], "citations": [...], ...}
 ```
 
+**[Watch the demo (2 minutes)](docs/demo.mp4)**: a sync with a real Drive folder, then all the sample questions. The same answers in text are in [docs/SAMPLE_QUERIES.md](docs/SAMPLE_QUERIES.md).
+
 ## Architecture
 
 ```mermaid
